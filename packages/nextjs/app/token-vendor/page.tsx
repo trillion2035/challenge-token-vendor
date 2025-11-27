@@ -12,11 +12,14 @@ import { getTokenPrice, multiplyTo1e18 } from "~~/utils/scaffold-eth/priceInWei"
 const TokenVendor: NextPage = () => {
   const [toAddress, setToAddress] = useState("");
   const [tokensToSend, setTokensToSend] = useState("");
-  const [tokensToBuy, setTokensToBuy] = useState<string | bigint>("");
+  const [tokensToBuy, setTokensToBuy] = useState<string>("");
   const [isApproved, setIsApproved] = useState(false);
   const [tokensToSell, setTokensToSell] = useState<string>("");
 
   const { address } = useAccount();
+
+  // ----- READS -----
+
   const { data: yourTokenSymbol } = useScaffoldReadContract({
     contractName: "YourToken",
     functionName: "symbol",
@@ -29,25 +32,29 @@ const TokenVendor: NextPage = () => {
   });
 
   const { data: vendorContractData } = useDeployedContractInfo({ contractName: "Vendor" });
+
+  const { data: vendorTokenBalance } = useScaffoldReadContract({
+    contractName: "YourToken",
+    functionName: "balanceOf",
+    args: [vendorContractData?.address],
+  });
+
+  const { data: vendorEthBalance } = useWatchBalance({ address: vendorContractData?.address });
+
+  const { data: tokensPerEth } = useScaffoldReadContract({
+    contractName: "Vendor",
+    functionName: "tokensPerEth",
+  });
+
+  // ----- WRITES -----
+
   const { writeContractAsync: writeVendorAsync } = useScaffoldWriteContract({ contractName: "Vendor" });
   const { writeContractAsync: writeYourTokenAsync } = useScaffoldWriteContract({ contractName: "YourToken" });
-
-  // const { data: vendorTokenBalance } = useScaffoldReadContract({
-  //   contractName: "YourToken",
-  //   functionName: "balanceOf",
-  //   args: [vendorContractData?.address],
-  // });
-
-  // const { data: vendorEthBalance } = useWatchBalance({ address: vendorContractData?.address });
-
-  // const { data: tokensPerEth } = useScaffoldReadContract({
-  //   contractName: "Vendor",
-  //   functionName: "tokensPerEth",
-  // });
 
   return (
     <>
       <div className="flex items-center flex-col flex-grow pt-10">
+        {/* Balances card */}
         <div className="flex flex-col items-center bg-base-100 shadow-lg shadow-secondary border-8 border-secondary rounded-xl p-6 mt-24 w-full max-w-lg">
           <div className="text-xl">
             Your token balance:{" "}
@@ -56,8 +63,8 @@ const TokenVendor: NextPage = () => {
               <span className="font-bold ml-1">{yourTokenSymbol}</span>
             </div>
           </div>
-          {/* Vendor Balances */}
-          {/* <hr className="w-full border-secondary my-3" />
+
+          <hr className="w-full border-secondary my-3" />
           <div>
             Vendor token balance:{" "}
             <div className="inline-flex items-center justify-center">
@@ -68,19 +75,19 @@ const TokenVendor: NextPage = () => {
           <div>
             Vendor eth balance: {Number(formatEther(vendorEthBalance?.value || 0n)).toFixed(4)}
             <span className="font-bold ml-1">ETH</span>
-          </div> */}
+          </div>
         </div>
 
         {/* Buy Tokens */}
-        {/* <div className="flex flex-col items-center space-y-4 bg-base-100 shadow-lg shadow-secondary border-8 border-secondary rounded-xl p-6 mt-8 w-full max-w-lg">
+        <div className="flex flex-col items-center space-y-4 bg-base-100 shadow-lg shadow-secondary border-8 border-secondary rounded-xl p-6 mt-8 w-full max-w-lg">
           <div className="text-xl">Buy tokens</div>
           <div>{tokensPerEth?.toString() || 0} tokens per ETH</div>
 
           <div className="w-full flex flex-col space-y-2">
             <IntegerInput
               placeholder="amount of tokens to buy"
-              value={tokensToBuy.toString()}
-              onChange={value => setTokensToBuy(value)}
+              value={tokensToBuy}
+              onChange={value => setTokensToBuy(value as string)}
               disableMultiplyBy1e18
             />
           </div>
@@ -89,7 +96,11 @@ const TokenVendor: NextPage = () => {
             className="btn btn-secondary mt-2"
             onClick={async () => {
               try {
-                await writeVendorAsync({ functionName: "buyTokens", value: getTokenPrice(tokensToBuy, tokensPerEth) });
+                await writeVendorAsync({
+                  functionName: "buyTokens",
+                  value: getTokenPrice(tokensToBuy, tokensPerEth),
+                });
+                setTokensToBuy("");
               } catch (err) {
                 console.error("Error calling buyTokens function", err);
               }
@@ -97,8 +108,9 @@ const TokenVendor: NextPage = () => {
           >
             Buy Tokens
           </button>
-        </div> */}
+        </div>
 
+        {/* Transfer Tokens */}
         {!!yourTokenBalance && (
           <div className="flex flex-col items-center space-y-4 bg-base-100 shadow-lg shadow-secondary border-8 border-secondary rounded-xl p-6 mt-8 w-full max-w-lg">
             <div className="text-xl">Transfer tokens</div>
@@ -120,6 +132,7 @@ const TokenVendor: NextPage = () => {
                     functionName: "transfer",
                     args: [toAddress, multiplyTo1e18(tokensToSend)],
                   });
+                  setTokensToSend("");
                 } catch (err) {
                   console.error("Error calling transfer function", err);
                 }
@@ -131,7 +144,7 @@ const TokenVendor: NextPage = () => {
         )}
 
         {/* Sell Tokens */}
-        {/* {!!yourTokenBalance && (
+        {!!yourTokenBalance && (
           <div className="flex flex-col items-center space-y-4 bg-base-100 shadow-lg shadow-secondary border-8 border-secondary rounded-xl p-6 mt-8 w-full max-w-lg">
             <div className="text-xl">Sell tokens</div>
             <div>{tokensPerEth?.toString() || 0} tokens per ETH</div>
@@ -168,8 +181,12 @@ const TokenVendor: NextPage = () => {
                 className={`btn ${isApproved ? "btn-secondary" : "btn-disabled"}`}
                 onClick={async () => {
                   try {
-                    await writeVendorAsync({ functionName: "sellTokens", args: [multiplyTo1e18(tokensToSell)] });
+                    await writeVendorAsync({
+                      functionName: "sellTokens",
+                      args: [multiplyTo1e18(tokensToSell)],
+                    });
                     setIsApproved(false);
+                    setTokensToSell("");
                   } catch (err) {
                     console.error("Error calling sellTokens function", err);
                   }
@@ -179,7 +196,7 @@ const TokenVendor: NextPage = () => {
               </button>
             </div>
           </div>
-        )} */}
+        )}
       </div>
     </>
   );

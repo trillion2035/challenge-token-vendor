@@ -1,45 +1,55 @@
 import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { DeployFunction } from "hardhat-deploy/types";
-// import { Contract } from "ethers";
+import { Contract } from "ethers";
 
 /**
  * Deploys a contract named "Vendor" using the deployer account and
- * constructor arguments set to the deployer address
- *
- * @param hre HardhatRuntimeEnvironment object.
+ * wires it to the already deployed YourToken contract.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const deployVendor: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
-  /*
-    On localhost, the deployer account is the one that comes with Hardhat, which is already funded.
+  const { getNamedAccounts, deployments, ethers } = hre;
+  const { deploy, log } = deployments;
 
-    When deploying to live networks (e.g `yarn deploy --network goerli`), the deployer account
-    should have sufficient balance to pay for the gas fees for contract creation.
+  // 1. Get the deployer account
+  const { deployer } = await getNamedAccounts();
 
-    You can generate a random account with `yarn generate` which will fill DEPLOYER_PRIVATE_KEY
-    with a random private key in the .env file (then used on hardhat.config.ts)
-    You can run the `yarn account` command to check your balance in every network.
-  */
-  // // Deploy Vendor
-  // const { deployer } = await hre.getNamedAccounts();
-  // const { deploy } = hre.deployments;
-  // const yourToken = await hre.ethers.getContract<Contract>("YourToken", deployer);
-  // const yourTokenAddress = await yourToken.getAddress();
-  // await deploy("Vendor", {
-  //   from: deployer,
-  //   // Contract constructor arguments
-  //   args: [yourTokenAddress],
-  //   log: true,
-  //   // autoMine: can be passed to the deploy function to make the deployment process faster on local networks by
-  //   // automatically mining the contract deployment transaction. There is no effect on live networks.
-  //   autoMine: true,
-  // });
-  // const vendor = await hre.ethers.getContract<Contract>("Vendor", deployer);
-  // const vendorAddress = await vendor.getAddress();
-  // // Transfer tokens to Vendor
-  // await yourToken.transfer(vendorAddress, hre.ethers.parseEther("1000"));
-  // // Transfer contract ownership to your frontend address
-  // await vendor.transferOwnership("**YOUR FRONTEND ADDRESS**");
+  // 2. Get the already deployed YourToken contract
+  const yourToken = await ethers.getContract<Contract>("YourToken", deployer);
+  const yourTokenAddress = await yourToken.getAddress();
+
+  // 3. Deploy Vendor with the token address as constructor arg
+  const vendorDeployment = await deploy("Vendor", {
+    from: deployer,
+    args: [yourTokenAddress], // constructor(address tokenAddress)
+    log: true,
+    autoMine: true, // speeds up local dev
+  });
+
+  const vendorAddress = vendorDeployment.address;
+  log(`Vendor at ${vendorAddress} (newlyDeployed: ${vendorDeployment.newlyDeployed})`);
+
+  // 🟢 Only run the funding + ownership transfer ONCE per network
+  if (vendorDeployment.newlyDeployed) {
+    log("Funding Vendor with 1000 tokens and transferring ownership...");
+
+    // 4. Transfer 1000 tokens from deployer to Vendor
+    //    (YourToken constructor should have minted 1000 * 10^18 to the deployer)
+    const transferTx = await yourToken.transfer(
+      vendorAddress,
+      ethers.parseEther("1000"), // 1000 tokens with 18 decimals
+    );
+    await transferTx.wait();
+    log("Transferred 1000 tokens to Vendor");
+
+    // 5. Transfer Vendor ownership to your frontend wallet address
+    //    (replace the address string below with your actual frontend address)
+    const vendor = await ethers.getContract<Contract>("Vendor", deployer);
+    const ownershipTx = await vendor.transferOwnership("0x6F3ccCaAaDa2192f12486B113EaFcbFBaf049e4f");
+    await ownershipTx.wait();
+    log("Transferred Vendor ownership to your frontend address");
+  } else {
+    log("Vendor already deployed on this network, skipping funding & ownership transfer.");
+  }
 };
 
 export default deployVendor;
